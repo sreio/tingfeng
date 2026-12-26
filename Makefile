@@ -4,7 +4,7 @@ COMPOSE ?= docker compose
 BINARY := bin/tingfeng
 .PHONY: help web build run test verify dev-api dev-web docker-build up down logs status setup-token reset-password backup
 help:
-	@echo "make up          构建并启动 Docker 服务"
+	@echo "make up          拉取镜像并启动，未配置远程镜像时在本机构建"
 	@echo "make setup-token 读取首次初始化令牌（仅终端显示）"
 	@echo "make build       构建 Vue + Go 单文件程序"
 	@echo "make run         构建并本地运行"
@@ -30,7 +30,12 @@ dev-web:
 docker-build:
 	docker build --build-arg VERSION=$(VERSION) -t tingfeng:local .
 up:
-	$(COMPOSE) up -d --build
+	@image="$$($(COMPOSE) config --images)" || exit $$?; \
+	case "$$image" in \
+	  tingfeng:local) $(COMPOSE) up -d --build ;; \
+	  '') echo '无法确定听风镜像' >&2; exit 1 ;; \
+	  *) $(COMPOSE) up -d --no-build --pull always ;; \
+	esac
 down:
 	$(COMPOSE) down
 logs:

@@ -2,7 +2,7 @@
 
 个人使用的轻量监控与通知服务。Go 单进程内嵌 Vue 页面，SQLite 保存数据。关闭浏览器后服务器继续运行，无需 Redis、外部数据库或浏览器渲染进程。本项目独立于 monitor-push 和原型。
 
-[界面预览](#界面预览) · [Docker 部署](#docker-启动) · [二进制部署](#二进制运行) · [备份和恢复](#备份和恢复)
+[界面预览](#界面预览) · [Docker 部署](#docker-启动) · [低配 VPS 免编译](#低配-vps-从-docker-hub-启动) · [二进制部署](#二进制运行) · [备份和恢复](#备份和恢复)
 
 ## 功能
 
@@ -42,13 +42,15 @@
 
 ## Docker 启动
 
+低配 VPS 推荐[直接拉取 Docker Hub 镜像](#低配-vps-从-docker-hub-启动)，避免在服务器上编译。
+
 安装 Docker 和 Compose v2。本机使用时，在项目目录运行 `make up`，打开 `http://127.0.0.1:8080`。在 VPS 上需要直接用公网 IP 访问时，先按[公网访问](#公网访问)配置端口。
 
 1. 执行 `make setup-token`，在自己的终端读取初始化令牌。
 2. 页面输入令牌并设置密码；初始化成功后令牌删除，没有默认密码。
 3. 新建监控：采集什么 → 何时提醒 → 发给谁。最后一步可以直接添加“我自己”和渠道。
 
-没有 make 时运行 `docker compose up -d --build`；读取令牌用 `docker compose cp tingfeng:/data/setup.token - | tar -xO`。镜像没有 shell，不能在容器里执行 cat。
+本机源码构建且没有 make 时运行 `docker compose up -d --build`；读取令牌用 `docker compose cp tingfeng:/data/setup.token - | tar -xO`。镜像没有 shell，不能在容器里执行 cat。
 
 | 命令 | 用途 |
 | --- | --- |
@@ -60,9 +62,54 @@
 | make build / make run | 构建单文件程序 / 本地运行 |
 | make test / make verify | 竞态及前端逻辑测试 / 测试、生产构建、go vet |
 
+### 低配 VPS 从 Docker Hub 启动
+
+GitHub Actions 在 GitHub 上测试并构建 Linux amd64、arm64 镜像。服务器只需要 Docker 和 Compose。**首次发布成功后再配置 VPS**。以下示例把 `your-docker-id` 换成实际 Docker Hub 用户名。
+
+**发布镜像**
+
+1. 在 Docker Hub 的个人空间创建 `tingfeng` 仓库。公开仓库允许匿名拉取，私有仓库需提前在 VPS 使用 `docker login` 登录有拉取权限的账号。
+2. 在 GitHub 仓库进入 **Settings → Secrets and variables → Actions**。在 **Variables** 添加 `DOCKERHUB_USERNAME`，填 Docker Hub 用户名。在 **Secrets** 添加 `DOCKERHUB_TOKEN`，填有读写权限的 [Docker Hub 访问令牌](https://docs.docker.com/security/access-tokens/)。令牌只存入 GitHub Secret，不写入代码或 VPS 的 `.env`。
+3. 在开发机上给已验证的提交打版本标签并推送。以下首版以 `v1.0.0` 为例，后续换用新的版本号。
+
+```sh
+git switch main
+git pull --ff-only origin main
+git tag -a v1.0.0 -m "发布听风 v1.0.0" origin/main
+git push origin refs/tags/v1.0.0
+```
+
+在 **Actions → Publish to Docker Hub** 查看进度。[发布工作流](.github/workflows/dockerhub.yml)只在新建并推送 `v数字.数字.数字` 标签时发布。普通分支提交、`v1.0.1-rc.1` 等预发布标签和删除标签都不会发布。构建成功后生成 `your-docker-id/tingfeng:v1.0.0` 和 `your-docker-id/tingfeng:latest`，后者始终指向最近一次成功发布的镜像。发布镜像不会自动重启 VPS 上的服务。
+
+**首次部署或从本地构建切换**
+
+在 VPS 的听风项目目录更新代码，保留原有 `.env` 和 Compose 项目名。已有运行中的听风实例请先执行 `make backup`。如果要直接从公网访问，请先按[公网访问](#公网访问)设置端口及访问范围。在 `.env` 中添加或修改这一行，保留其他配置。
+
+```dotenv
+TINGFENG_IMAGE=your-docker-id/tingfeng:v1.0.0
+```
+
+```sh
+docker compose config --images
+docker compose up -d --no-build --pull always
+docker compose ps
+```
+
+第一条命令应显示你刚填写的远程镜像名。若显示 `tingfeng:local`，先检查项目版本及 `.env`。第二条命令[禁止在服务器构建](https://docs.docker.com/reference/cli/docker/compose/up/)，拉取失败会报错。首次安装用 `make setup-token` 读取初始化令牌。原有实例继续使用同一数据卷和管理员密码。
+
+**以后更新**
+
+等新标签在 GitHub 上构建成功后，把 VPS 原目录 `.env` 中的版本改为新标签，例如 `v1.0.1`，再执行下面的命令。如果选择 `latest`，可跳过修改版本这一步。
+
+```sh
+make backup && docker compose up -d --no-build --pull always && docker compose ps
+```
+
+配置好远程镜像后，`make up` 也会拉取镜像并禁止构建。未配置 `TINGFENG_IMAGE` 或显式指定 `tingfeng:local` 时，`make up` 会在本机编译。
+
 ### 更新版本并保留数据
 
-如果是从 Git 仓库用 `make up` 部署的，在**原项目目录**保留原来的 `.env`，沿用**同一个 Compose 项目名**。如果首次启动用过 `docker compose -p 名称`，先执行 `export COMPOSE_PROJECT_NAME=原来的名称`（替换成实际名称）。然后运行：
+使用 Docker Hub 的实例按[镜像更新步骤](#低配-vps-从-docker-hub-启动)操作。使用本机构建的实例，在**原项目目录**保留原来的 `.env`，沿用**同一个 Compose 项目名**。如果首次启动用过 `docker compose -p 名称`，先执行 `export COMPOSE_PROJECT_NAME=原来的名称`（替换成实际名称）。然后运行：
 
 ```sh
 make backup && git pull --ff-only origin main && make up
@@ -144,7 +191,7 @@ systemctl --user enable --now tingfeng.service
 
 “存储预算”是数据库与 WAL 的软预算，默认 200 MB。达到 90% 时停止新增历史和过程日志；清理可能提前移除最旧历史，优先保留配置、最新状态和待发队列。它不是磁盘硬配额。
 
-**极低内存 VPS 上建议只运行，不编译。** 在开发机按服务器架构构建：
+极低内存 VPS 建议[拉取预构建镜像](#低配-vps-从-docker-hub-启动)。无法使用镜像仓库时，可在开发机按服务器架构构建并离线传输。
 
     docker buildx build --platform linux/amd64 -t tingfeng:1.0.0 --load .
     docker save tingfeng:1.0.0 | gzip > tingfeng-amd64.tar.gz
@@ -161,21 +208,20 @@ ARM64 使用 linux/arm64。复制项目的 compose.yaml 和需要的 .env；镜�
 
 使用 Docker Compose 时，可以把服务器所有 IPv4 地址的 **80 端口**映射到容器的 8080 端口。先确认 80 端口空闲，并在云安全组中仅允许自己的公网 IP 访问 TCP 80。HTTP 不加密登录密码、初始化令牌和会话，长期使用建议配置 [HTTPS 反向代理](#访问服务器)。
 
-首次部署且项目目录中还没有 `.env` 时，使用[公网配置示例](.env.vps.example)启动听风。
+首次部署且项目目录中还没有 `.env` 时，复制[公网配置示例](.env.vps.example)。
 
 ```sh
 cp -n .env.vps.example .env
-make up
 ```
 
-已有 `.env` 时保留原文件和 Compose 项目名，只在文件中添加或修改以下两项。已配置 HTTPS 的实例请继续使用原来的反向代理。
+设置好端口后，低配 VPS 继续[配置并拉取镜像](#低配-vps-从-docker-hub-启动)。已有 `.env` 时保留原文件和 Compose 项目名，只在文件中添加或修改以下两项。已配置 HTTPS 的实例请继续使用原来的反向代理。
 
 ```dotenv
 BIND_ADDRESS=0.0.0.0
 PORT=80
 ```
 
-只改端口时执行 `docker compose up -d`，已有旧版镜像时请先[更新版本](#更新版本并保留数据)，以便使用支持公网 HTTP 的前端。执行 `docker compose port tingfeng 8080` 应显示 `0.0.0.0:80`。
+只改端口时执行 `docker compose up -d --no-build`，已有旧版镜像时请先[更新版本](#更新版本并保留数据)，以便使用支持公网 HTTP 的前端。执行 `docker compose port tingfeng 8080` 应显示 `0.0.0.0:80`。
 
 在自己的电脑上打开 `http://服务器公网IP/`，无需填写端口。若 80 已被占用，可以改用 `PORT=8081`，同步调整安全组并访问 `http://服务器公网IP:8081/`。
 

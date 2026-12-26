@@ -1,19 +1,22 @@
-FROM node:24-alpine AS frontend
+FROM --platform=$BUILDPLATFORM node:24-alpine AS frontend
 WORKDIR /src/frontend
 COPY frontend/package*.json ./
 RUN npm ci
 COPY frontend/ ./
-RUN npm run build
+RUN npm test && npm run build
 
-FROM golang:1.26.10-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.26.10-alpine AS build
 WORKDIR /src
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 COPY --from=frontend /src/web/dist ./web/dist
+RUN go test ./...
+ARG TARGETOS
+ARG TARGETARCH
 ARG VERSION=1.0.0
-RUN go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /tingfeng ./cmd/tingfeng \
+RUN GOOS="$TARGETOS" GOARCH="$TARGETARCH" go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /tingfeng ./cmd/tingfeng \
     && mkdir /data && chown 65532:65532 /data && chmod 700 /data
 
 FROM scratch
