@@ -18,3 +18,4 @@ coverage.out
 .vscode/
 .env.*
 !.env.example
+!.env.vps.example

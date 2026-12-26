@@ -1,4 +1,8 @@
-export const uid = (p) => p + '_' + crypto.randomUUID().replaceAll('-', '');
+export function uid(prefix) {
+  // Public HTTP origins have getRandomValues but no randomUUID.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return prefix + '_' + Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
 export const clone = (v) => JSON.parse(JSON.stringify(v));
 export const sourceTypes = [
   { id: 'api', name: 'HTTP 接口', description: '从 JSON 接口提取数据', icon: 'code' },

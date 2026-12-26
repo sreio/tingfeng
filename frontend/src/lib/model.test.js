@@ -13,7 +13,9 @@ import {
   parsePairs,
   estimate,
   monitorStatus,
+  newChannel,
   newMonitor,
+  newPerson,
   newRule,
   ruleText
 } from './model.js';
@@ -48,6 +50,16 @@ test('Bark accepts a server domain and port; credentials and push URLs do not be
   ]) {
     assert.equal(barkServerOrigin(value), '');
   }
+});
+test('HTTP clients can create monitors, rules, recipients and channels without randomUUID', (t) => {
+  const getRandomValues = crypto.getRandomValues.bind(crypto);
+  t.mock.getter(globalThis, 'crypto', () => ({ getRandomValues }));
+  const m = newMonitor(config);
+  assert.match(m.id, /^monitor_[0-9a-f]{32}$/);
+  assert.notEqual(m.id, newMonitor(config).id);
+  assert.match(m.rules[0].id, /^rule_[0-9a-f]{32}$/);
+  assert.match(newPerson().id, /^person_[0-9a-f]{32}$/);
+  assert.match(newChannel().id, /^channel_[0-9a-f]{32}$/);
 });
 test('recipient defaults, disabled channels and duplicate targets', () => {
   assert.deepEqual(defaults(config.recipients[0], config), ['me:one']);

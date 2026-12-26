@@ -42,7 +42,7 @@
 
 ## Docker 启动
 
-安装 Docker 和 Compose v2，在项目目录运行 `make up`，打开 http://127.0.0.1:8080 。
+安装 Docker 和 Compose v2。本机使用时，在项目目录运行 `make up`，打开 `http://127.0.0.1:8080`。在 VPS 上需要直接用公网 IP 访问时，先按[公网访问](#公网访问)配置端口。
 
 1. 执行 `make setup-token`，在自己的终端读取初始化令牌。
 2. 页面输入令牌并设置密码；初始化成功后令牌删除，没有默认密码。
@@ -156,6 +156,28 @@ systemctl --user enable --now tingfeng.service
     docker compose up -d --no-build
 
 ARM64 使用 linux/arm64。复制项目的 compose.yaml 和需要的 .env；镜像不包含用户数据。
+
+### 公网访问
+
+使用 Docker Compose 时，可以把服务器所有 IPv4 地址的 **80 端口**映射到容器的 8080 端口。先确认 80 端口空闲，并在云安全组中仅允许自己的公网 IP 访问 TCP 80。HTTP 不加密登录密码、初始化令牌和会话，长期使用建议配置 [HTTPS 反向代理](#访问服务器)。
+
+首次部署且项目目录中还没有 `.env` 时，使用[公网配置示例](.env.vps.example)启动听风。
+
+```sh
+cp -n .env.vps.example .env
+make up
+```
+
+已有 `.env` 时保留原文件和 Compose 项目名，只在文件中添加或修改以下两项。已配置 HTTPS 的实例请继续使用原来的反向代理。
+
+```dotenv
+BIND_ADDRESS=0.0.0.0
+PORT=80
+```
+
+只改端口时执行 `docker compose up -d`，已有旧版镜像时请先[更新版本](#更新版本并保留数据)，以便使用支持公网 HTTP 的前端。执行 `docker compose port tingfeng 8080` 应显示 `0.0.0.0:80`。
+
+在自己的电脑上打开 `http://服务器公网IP/`，无需填写端口。若 80 已被占用，可以改用 `PORT=8081`，同步调整安全组并访问 `http://服务器公网IP:8081/`。
 
 ### 访问服务器
 
