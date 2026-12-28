@@ -11,7 +11,8 @@ import {
   clone,
   newChannel,
   parsePairs,
-  pairsText
+  pairsText,
+  serverChanVersion
 } from '../lib/model.js';
 const webhookExample = '例如：{"content": {{json .Text}}}；使用 json 函数处理引号与换行。';
 const props = defineProps({ channel: Object, config: Object, defer: Boolean, initialName: String });
@@ -42,9 +43,10 @@ const has = (k) =>
 const needsURL = computed(
   () => !['email', 'serverchan', 'telegram', 'bark'].includes(form.value.type)
 );
+const serverChan = computed(() => serverChanVersion(form.value.secret));
 const tokenFields = {
   bark: { label: '设备 Key', hint: '填写 Bark App 中这台设备的 Key' },
-  serverchan: { label: 'SendKey', hint: '支持 SCT 与 sctp 开头的 SendKey' },
+  serverchan: { label: 'SendKey', hint: '粘贴完整的 SendKey，自动识别版本' },
   telegram: { label: 'Bot Token', hint: '粘贴 BotFather 提供的机器人令牌' }
 };
 watch(
@@ -59,16 +61,21 @@ watch(
     form.value.secretsSet = [];
     headerText.value = '';
     address.value = '';
+    error.value = '';
     testResult.value = '';
   }
 );
 watch([barkServer, () => form.value.secret], ([server], [previous]) => {
   if (server !== previous && form.value.type === 'bark') form.value.secret = '';
+  if (form.value.type === 'serverchan') error.value = '';
   testResult.value = '';
 });
 function prepared() {
   form.value.headers = parsePairs(headerText.value);
   const channel = clone(form.value);
+  if (channel.type === 'serverchan' && !serverChan.value && (channel.secret || !has('secret'))) {
+    throw Error('请粘贴完整的 SendKey（scx-、SCT 或 sctp 开头），无需填写推送地址。');
+  }
   if (channel.type === 'bark') {
     if (!barkServer.value)
       throw Error('请输入有效的 Bark 服务域名，可带端口，不含设备 Key 或推送路径。');
@@ -261,6 +268,10 @@ async function save() {
               : tokenFields[form.type]?.hint || '未启用签名时留空'
           "
         />
+        <small v-if="form.type === 'serverchan'" aria-live="polite">
+          <template v-if="serverChan">已识别为 {{ serverChan }}，推送地址自动生成。</template>
+          <template v-else>支持 Max（scx-）、Turbo（SCT）和 Server 酱³（sctp），无需填写专属推送地址。</template>
+        </small>
         <small v-if="form.type === 'bark'"
           >从 Bark App 复制对应服务器的设备 Key，只填 Key，不含域名。每台 iPhone
           配一个渠道；更换服务器后需重新填写 Key。</small

@@ -70,8 +70,12 @@ func TestProviderBodiesAndSignatures(t *testing.T) {
 					if v.Get("title") != "title" || v.Get("desp") != "hello 中文" {
 						t.Error("invalid form")
 					}
-					if kind == "serverchan3" && r.URL.Host != "123.push.ft07.com" {
-						t.Error("invalid SC3 endpoint")
+					endpoint := "https://sctapi.ftqq.com/" + secret + ".send"
+					if kind == "serverchan3" {
+						endpoint = "https://123.push.ft07.com/send/" + secret + ".send"
+					}
+					if r.URL.String() != endpoint || r.Header.Get("Authorization") != "" || r.Header.Get("Content-Type") != "application/x-www-form-urlencoded" {
+						t.Error("invalid legacy Server Chan endpoint or headers")
 					}
 				case "webhook":
 					if r.Method != "PUT" || !json.Valid(b) {

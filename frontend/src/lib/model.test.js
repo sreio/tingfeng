@@ -5,7 +5,8 @@ import {
   barkServerOrigin,
   enableFields,
   messageTemplate,
-  primaryUnit
+  primaryUnit,
+  serverChanVersion
 } from './model.js';
 import {
   defaults,
@@ -119,4 +120,15 @@ test('legacy single-field configuration upgrades only when explicitly selected',
   addSourceField(source, '/data/second');
   assert.equal(source.fields.length, 2);
   assert.equal(source.fields[0].key, 'value');
+});
+
+test('Server Chan recognizes Max and both legacy formats from the key alone', () => {
+  const maxKey = 'scx-123-' + 'Ab3'.repeat(8);
+  assert.equal(serverChanVersion(maxKey), 'Server 酱 Max');
+  assert.equal(serverChanVersion('SCTlegacy'), 'Server 酱 Turbo');
+  assert.equal(serverChanVersion('sctp123tExample'), 'Server 酱³');
+  for (const key of ['', maxKey.slice(1), maxKey + 'a', maxKey.slice(0, -1),
+    maxKey.replace('123', 'abc'), maxKey.replace('Ab', '_b'), 'https://123.max.ft07.com/v1/send']) {
+    assert.equal(serverChanVersion(key), '');
+  }
 });

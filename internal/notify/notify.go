@@ -12,7 +12,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -125,9 +124,6 @@ func clip(s string, n int) string {
 	return s + "…"
 }
 
-var sc3 = regexp.MustCompile(`^sctp([0-9]+)t[A-Za-z0-9_-]+$`)
-var sct = regexp.MustCompile(`^SCT[A-Za-z0-9_-]+$`)
-
 func (s *Sender) Send(ctx context.Context, c domain.Channel, address string, p domain.Payload, id string) error {
 	if e := domain.ValidateChannel(c, true); e != nil {
 		return e
@@ -142,8 +138,9 @@ func (s *Sender) Send(ctx context.Context, c domain.Channel, address string, p d
 	text := p.Text
 	payload := map[string]any{}
 	client := s.Client
-	// Both requests carry a provider credential; a redirect must not forward it or the message.
-	if c.Type == "telegram" || c.Type == "bark" {
+	var serverChanMax bool
+	// Never forward provider credentials or messages across redirects.
+	if c.Type == "telegram" || c.Type == "bark" || c.Type == "serverchan" {
 		client = &http.Client{Transport: s.Client.Transport, Timeout: s.Client.Timeout, CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		}}
@@ -189,15 +186,13 @@ func (s *Sender) Send(ctx context.Context, c domain.Channel, address string, p d
 			payload["sign"] = base64.StdEncoding.EncodeToString(mac.Sum(nil))
 		}
 	case "serverchan":
-		if match := sc3.FindStringSubmatch(c.Secret); match != nil {
-			rawURL = "https://" + match[1] + ".push.ft07.com/send/" + c.Secret + ".send"
-		} else if sct.MatchString(c.Secret) {
-			rawURL = "https://sctapi.ftqq.com/" + c.Secret + ".send"
+		rawURL, serverChanMax = domain.ServerChanEndpoint(c.Secret)
+		if serverChanMax {
+			payload = map[string]any{"title": p.Title, "desp": p.Text}
 		} else {
-			return fmt.Errorf("SendKey 格式无效，应以 SCT 或 sctp 开头")
+			contentType = "application/x-www-form-urlencoded"
+			body = []byte(url.Values{"title": {clip(p.Title, 90)}, "desp": {p.Text}}.Encode())
 		}
-		contentType = "application/x-www-form-urlencoded"
-		body = []byte(url.Values{"title": {clip(p.Title, 90)}, "desp": {p.Text}}.Encode())
 	case "webhook":
 		if c.Method != "" {
 			method = c.Method
@@ -230,11 +225,18 @@ func (s *Sender) Send(ctx context.Context, c domain.Channel, address string, p d
 	for k, v := range c.Headers {
 		req.Header.Set(k, v)
 	}
+	if serverChanMax {
+		req.Header.Set("Authorization", "Bearer "+c.Secret)
+		req.Header.Set("Content-Type", "application/json")
+	}
 	resp, e := client.Do(req)
 	if e != nil {
 		return fmt.Errorf("%s", secure.SafeError(e))
 	}
 	defer resp.Body.Close()
+	if serverChanMax {
+		return checkServerChanMax(resp)
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		if c.Type == "telegram" {
 			return telegramError(resp.StatusCode)

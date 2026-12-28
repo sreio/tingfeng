@@ -154,3 +154,33 @@ func TestTelegramRecipientValidationAndSecretRoundTrip(t *testing.T) {
 		t.Fatal("restored disabled channel requires a token", err)
 	}
 }
+
+func TestServerChanSendKey(t *testing.T) {
+	key := "scx-123-" + strings.Repeat("Ab9", 8)
+	ch := domain.Channel{ID: "ch", Name: "Max", Type: "serverchan", Enabled: true, Secret: key}
+	if e := domain.ValidateChannel(ch, true); e != nil {
+		t.Fatal(e)
+	}
+	original := domain.Config{Channels: []domain.Channel{ch}}
+	view := domain.Redacted(original)
+	b, _ := json.Marshal(view)
+	if strings.Contains(string(b), key) || view.Channels[0].URL != "" {
+		t.Fatal("leaked channel configuration")
+	}
+	domain.MergeSecrets(&view, original)
+	if view.Channels[0].Secret != key {
+		t.Fatal("blank edit lost the saved key")
+	}
+	for _, k := range []string{"", "scx-123-abc", key + "X", strings.Replace(key, "123", "1.2", 1), strings.Replace(key, "Ab", "a_", 1), "https://123.max.ft07.com/v1/send", "SCTbad/uri", "sctp3t?"} {
+		ch.Secret = k
+		if err := domain.ValidateChannel(ch, true); err == nil || k != "" && strings.Contains(err.Error(), k) {
+			t.Fatal("bad key accepted or disclosed")
+		}
+	}
+	for _, k := range []string{"", "legacy-invalid"} {
+		ch.Secret = k
+		if err := domain.ValidateChannel(ch, false); err != nil {
+			t.Fatal("cannot import a disabled channel", err)
+		}
+	}
+}

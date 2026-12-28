@@ -9,7 +9,7 @@
 - HTTP JSON：GET / POST、参数、请求头、请求体、JSON 字段提取。
 - 静态网页：CSS 选择器提取文本或属性；RSS / Atom / RDF 订阅与新条目去重。
 - 分别配置采集与发送：变化、越过阈值、新条目、每 N 分钟/小时/天、每天定时；支持跨午夜时段。
-- 一人可绑定多个通知方式，每条提醒单独选择企业微信、钉钉、飞书、Telegram（电报）、Bark（仅 iOS）、Server 酱、SMTP 邮箱或自定义 Webhook。
+- 一人可绑定多个通知方式，每条提醒单独选择企业微信、钉钉、飞书、Telegram（电报）、Bark（仅 iOS）、Server 酱（Max / Turbo / ³）、SMTP 邮箱或自定义 Webhook。
 - 三步新建监控，内联创建接收人与渠道、真实采集测试、字段点选、规则试算、消息预览与真实发送测试。
 - 暂停、立即检查、复制草稿、多条提醒、异常状态、失败重试。
 - 可选历史、数据表、数值趋势、CSV；每个监控独立设置天数、条数上限、日志级别及记录阶段。
@@ -58,58 +58,73 @@
 | make status / make logs | 容器状态 / 最近日志 |
 | make setup-token | 读取初始化令牌；初始化后文件不存在是正常现象 |
 | make reset-password | 使旧登录失效，保留监控并重新进入初始化 |
+| make upgrade | 拉取最新版、备份并沿用原数据卷，健康检查通过后清理旧镜像 |
 | make backup | 短暂停止服务，复制完整数据卷到 backups/时间戳，再自动启动 |
 | make build / make run | 构建单文件程序 / 本地运行 |
 | make test / make verify | 竞态及前端逻辑测试 / 测试、生产构建、go vet |
 
 ### 低配 VPS 从 Docker Hub 启动
 
-GitHub Actions 在 GitHub 上测试并构建 Linux amd64、arm64 镜像。服务器只需要 Docker 和 Compose。**首次发布成功后再配置 VPS**。以下示例把 `your-docker-id` 换成实际 Docker Hub 用户名。
+[Docker Hub](https://hub.docker.com/r/sreio/tingfeng/tags) 提供 Linux amd64 和 arm64 镜像。VPS 安装 Docker、Compose 和 make 即可。已有运行中的实例直接看[一键升级](#一键升级)。
 
-**发布镜像**
-
-1. 在 Docker Hub 的个人空间创建 `tingfeng` 仓库。公开仓库允许匿名拉取，私有仓库需提前在 VPS 使用 `docker login` 登录有拉取权限的账号。
-2. 在 GitHub 仓库进入 **Settings → Secrets and variables → Actions**。在 **Variables** 添加 `DOCKERHUB_USERNAME`，填 Docker Hub 用户名。在 **Secrets** 添加 `DOCKERHUB_TOKEN`，填有读写权限的 [Docker Hub 访问令牌](https://docs.docker.com/security/access-tokens/)。令牌只存入 GitHub Secret，不写入代码或 VPS 的 `.env`。
-3. 在开发机上给已验证的提交打版本标签并推送。以下首版以 `v1.0.0` 为例，后续换用新的版本号。
-
-```sh
-git switch main
-git pull --ff-only origin main
-git tag -a v1.0.0 -m "发布听风 v1.0.0" origin/main
-git push origin refs/tags/v1.0.0
-```
-
-在 **Actions → Publish to Docker Hub** 查看进度。[发布工作流](.github/workflows/dockerhub.yml)只在新建并推送 `v数字.数字.数字` 标签时发布。普通分支提交、`v1.0.1-rc.1` 等预发布标签和删除标签都不会发布。构建成功后生成 `your-docker-id/tingfeng:v1.0.0` 和 `your-docker-id/tingfeng:latest`，后者始终指向最近一次成功发布的镜像。发布镜像不会自动重启 VPS 上的服务。
-
-**首次部署或从本地构建切换**
-
-在 VPS 的听风项目目录更新代码，保留原有 `.env` 和 Compose 项目名。已有运行中的听风实例请先执行 `make backup`。如果要直接从公网访问，请先按[公网访问](#公网访问)设置端口及访问范围。在 `.env` 中添加或修改这一行，保留其他配置。
+**首次安装**时，在项目目录的 `.env` 中设置下面一行。默认仅本机可访问。需要通过公网 IP 访问时，先按[公网访问](#公网访问)限制访问范围，`.env.vps.example` 已包含镜像配置。
 
 ```dotenv
-TINGFENG_IMAGE=your-docker-id/tingfeng:v1.0.0
+TINGFENG_IMAGE=sreio/tingfeng:latest
 ```
 
 ```sh
 docker compose config --images
 docker compose up -d --no-build --pull always
-docker compose ps
+make setup-token
 ```
 
-第一条命令应显示你刚填写的远程镜像名。若显示 `tingfeng:local`，先检查项目版本及 `.env`。第二条命令[禁止在服务器构建](https://docs.docker.com/reference/cli/docker/compose/up/)，拉取失败会报错。首次安装用 `make setup-token` 读取初始化令牌。原有实例继续使用同一数据卷和管理员密码。
+第一条命令应显示 `sreio/tingfeng:latest`。第二条命令[禁止本机编译](https://docs.docker.com/reference/cli/docker/compose/up/)。如果显示 `tingfeng:local`，请检查 `.env`，此时运行 `make up` 会在 VPS 上编译。
 
-**以后更新**
+### 一键升级
 
-等新标签在 GitHub 上构建成功后，把 VPS 原目录 `.env` 中的版本改为新标签，例如 `v1.0.1`，再执行下面的命令。如果选择 `latest`，可跳过修改版本这一步。
+在**原项目目录**执行，沿用原来的 `.env` 和 Compose 项目名。如果首次启动用了 `docker compose -p 名称`，先执行 `export COMPOSE_PROJECT_NAME=原来的名称`（替换成实际名称）。如果终端设置过 `TINGFENG_IMAGE`，先执行 `unset TINGFENG_IMAGE`。
+
+旧版 Makefile 首次获取升级命令时运行
 
 ```sh
-make backup && docker compose up -d --no-build --pull always && docker compose ps
+git pull --ff-only origin main && make upgrade
 ```
 
-配置好远程镜像后，`make up` 也会拉取镜像并禁止构建。未配置 `TINGFENG_IMAGE` 或显式指定 `tingfeng:local` 时，`make up` 会在本机编译。
+以后等 Docker Hub 发布新镜像后，只需运行
+
+```sh
+make upgrade
+```
+
+1. 核对运行中的听风容器和挂载到 `/data` 的命名卷。拉取同一 Docker Hub 仓库的 `latest`，从 `tingfeng:local` 升级会切换到 `sreio/tingfeng:latest`。全程不在 VPS 上编译。已运行健康的最新镜像时跳过备份和重启。
+2. 更换镜像前自动执行 `make backup`，短暂停服，把数据库、密钥和其他卷内文件备份到 `backups/时间戳/`。备份不包含宿主机 `.env`。备份会保留在磁盘上，请定期转存或整理。
+3. 用原数据卷启动新容器，确认健康状态、镜像和数据卷，随后将 `.env` 的 `TINGFENG_IMAGE` 改为 `latest`，保留端口等其他配置。原密码、监控和通知渠道继续使用。
+4. 删除本次替换的旧镜像，同时清理同仓库中创建时间早于当前镜像、版本标签为 `v数字.数字.数字` 的历史镜像。其他容器仍在使用或另有标签时跳过清理。不会全局清理 Docker，也不会删除数据卷、备份或其他服务的镜像。
+
+拉取或备份失败时不会替换容器。启动或检查失败时保留原镜像和 `.env`，不会自动回滚数据库。用 `make status`、`make logs` 查看原因，必要时用原版本和[升级前的备份](#备份和恢复)恢复。需要固定版本时，手动把 `.env` 中的镜像改成相应版本（例如 `sreio/tingfeng:v1.0.1`），再运行 `make backup && docker compose up -d --no-build --pull always --wait`。
+
+<details>
+<summary>维护者或 Fork 用户如何发布自己的镜像</summary>
+
+1. 在 Docker Hub 的个人空间创建 `tingfeng` 仓库。公开仓库允许匿名拉取，私有仓库需提前在 VPS 使用 `docker login` 登录有拉取权限的账号。
+2. 在 GitHub 仓库进入 **Settings → Secrets and variables → Actions**。在 **Variables** 添加 `DOCKERHUB_USERNAME`，填 Docker Hub 用户名。在 **Secrets** 添加 `DOCKERHUB_TOKEN`，填有读写权限的 [Docker Hub 访问令牌](https://docs.docker.com/security/access-tokens/)。令牌只存入 GitHub Secret，不写入代码或 VPS 的 `.env`。
+3. 在开发机上给已验证的提交打版本标签并推送。以下以 `v1.0.1` 为例，后续换用新的版本号。
+
+```sh
+git switch main
+git pull --ff-only origin main
+git tag -a v1.0.1 -m "发布听风 v1.0.1" origin/main
+git push origin refs/tags/v1.0.1
+```
+
+在 **Actions → Publish to Docker Hub** 查看进度。[发布工作流](.github/workflows/dockerhub.yml)只在新建并推送 `v数字.数字.数字` 标签时发布。普通分支提交、`v1.0.2-rc.1` 等预发布标签和删除标签都不会发布。构建成功后生成 `your-docker-id/tingfeng:v1.0.1` 和 `your-docker-id/tingfeng:latest`，后者始终指向最近一次成功发布的镜像。发布镜像不会自动重启 VPS 上的服务。
+
+</details>
 
 ### 更新版本并保留数据
 
-使用 Docker Hub 的实例按[镜像更新步骤](#低配-vps-从-docker-hub-启动)操作。使用本机构建的实例，在**原项目目录**保留原来的 `.env`，沿用**同一个 Compose 项目名**。如果首次启动用过 `docker compose -p 名称`，先执行 `export COMPOSE_PROJECT_NAME=原来的名称`（替换成实际名称）。然后运行：
+低配 VPS 建议用[一键升级](#一键升级)。如果要继续在本机编译，在**原项目目录**保留原来的 `.env`，沿用**同一个 Compose 项目名**。如果首次启动用过 `docker compose -p 名称`，先执行 `export COMPOSE_PROJECT_NAME=原来的名称`（替换成实际名称）。然后运行：
 
 ```sh
 make backup && git pull --ff-only origin main && make up
@@ -283,9 +298,11 @@ PORT=80
 | 飞书 | 机器人地址和可选签名密钥 |
 | Telegram（电报） | 渠道填 Bot Token，每位接收人或群组分别填 Chat ID |
 | Bark（仅 iOS） | 每台 iPhone 一个渠道，填设备 Key；默认官方服务 `https://api.day.app`，可切换自建域名 |
-| Server 酱 | SCT 或 sctp 开头的 SendKey |
+| Server 酱 | 只填完整 SendKey，自动识别 Max（`scx-`）、Turbo（`SCT`）和 Server 酱³（`sctp`） |
 | 邮箱 | SMTP 主机、端口、TLS / STARTTLS、发件地址和授权码；收件地址配置在接收人上 |
 | Webhook | 地址、POST / PUT、可选请求头和 JSON 模板 |
+
+在「通知管理 → 通知渠道 → 添加渠道」中选择「Server 酱」，粘贴 SendKey 后页面会显示识别出的版本。听风根据 Max Key 中的账号编号生成[专属推送地址](https://doc.max.ft07.com/quickstart/push-domain/)，无需再填网址。消息标题和 Markdown 正文按 [Max 推送接口](https://doc.max.ft07.com/api/send/)发送。已保存的旧版渠道可继续使用。
 
 官方说明：[企业微信](https://developer.work.weixin.qq.com/document/path/99110)、[钉钉](https://open.dingtalk.com/document/robots/customize-robot-security-settings)、[飞书](https://open.feishu.cn/document/client-docs/bot-v3/add-custom-bot)、[Server 酱](https://sct.ftqq.com/docs/getting-started/sendkey/)。
 

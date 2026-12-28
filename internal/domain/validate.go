@@ -155,6 +155,26 @@ func TelegramChatID(address string) (any, error) {
 	return nil, fmt.Errorf("请填写有效的 Telegram Chat ID，私聊或群组可填数字，公开频道可填 @频道用户名")
 }
 
+var (
+	maxKey = regexp.MustCompile(`^scx-([0-9]{1,63})-[a-zA-Z0-9]{24}$`)
+	sc3Key = regexp.MustCompile(`^sctp([0-9]+)t[A-Za-z0-9_-]+$`)
+	sctKey = regexp.MustCompile(`^SCT[A-Za-z0-9_-]+$`)
+)
+
+// ServerChanEndpoint resolves a SendKey only for delivery. Legacy URLs contain the secret.
+func ServerChanEndpoint(key string) (endpoint string, isMax bool) {
+	if match := maxKey.FindStringSubmatch(key); match != nil {
+		return "https://" + match[1] + ".max.ft07.com/v1/send", true
+	}
+	if match := sc3Key.FindStringSubmatch(key); match != nil {
+		return "https://" + match[1] + ".push.ft07.com/send/" + key + ".send", false
+	}
+	if sctKey.MatchString(key) {
+		return "https://sctapi.ftqq.com/" + key + ".send", false
+	}
+	return "", false
+}
+
 func ValidateChannel(c Channel, requireSecrets bool) error {
 	if c.Type == "email" {
 		if c.Host == "" || strings.ContainsAny(c.Host, "/\\ \r\n") || !integer(c.Port, 1, 65535) {
@@ -183,6 +203,11 @@ func ValidateChannel(c Channel, requireSecrets bool) error {
 	} else if c.Type == "serverchan" {
 		if requireSecrets && c.Secret == "" {
 			return fmt.Errorf("请填写 Server 酱 SendKey")
+		}
+		if requireSecrets {
+			if endpoint, _ := ServerChanEndpoint(c.Secret); endpoint == "" {
+				return fmt.Errorf("请粘贴完整的 Server 酱 SendKey（scx-、SCT 或 sctp 开头），无需填写推送地址")
+			}
 		}
 	} else {
 		if c.Type != "wecom" && c.Type != "dingtalk" && c.Type != "feishu" && c.Type != "webhook" {

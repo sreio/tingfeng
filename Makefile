@@ -1,16 +1,17 @@
 SHELL := /bin/sh
-VERSION ?= 1.0.0
+VERSION ?= 1.0.1
 COMPOSE ?= docker compose
 BINARY := bin/tingfeng
-.PHONY: help web build run test verify dev-api dev-web docker-build up down logs status setup-token reset-password backup
+.PHONY: help web build run test verify dev-api dev-web docker-build up down logs status setup-token reset-password backup upgrade
 help:
 	@echo "make up          拉取镜像并启动，未配置远程镜像时在本机构建"
 	@echo "make setup-token 读取首次初始化令牌（仅终端显示）"
 	@echo "make build       构建 Vue + Go 单文件程序"
 	@echo "make run         构建并本地运行"
-	@echo "make test        Go 竞态测试 + 前端逻辑检查"
+	@echo "make test        Go 竞态测试、前端逻辑与升级流程检查"
 	@echo "make verify      完整测试、静态检查和生产构建"
 	@echo "make backup      创建包含数据库与密钥的完整备份"
+	@echo "make upgrade     拉取最新镜像、备份、升级，健康后清理被替换的镜像"
 web:
 	cd frontend && npm ci && npm run build
 build: web
@@ -21,6 +22,7 @@ run: build
 test:
 	go test -race ./...
 	cd frontend && npm test
+	sh scripts/upgrade_test.sh
 verify: test build
 	go vet ./...
 dev-api:
@@ -36,6 +38,8 @@ up:
 	  '') echo '无法确定听风镜像' >&2; exit 1 ;; \
 	  *) $(COMPOSE) up -d --no-build --pull always ;; \
 	esac
+upgrade:
+	@COMPOSE="$(COMPOSE)" sh scripts/upgrade.sh
 down:
 	$(COMPOSE) down
 logs:
@@ -50,6 +54,7 @@ reset-password:
 backup:
 	@mkdir -p -m 700 backups
 	@stamp=$$(date +%Y%m%d-%H%M%S); \
+	test ! -e "backups/$$stamp" || { echo "同名备份已存在，请稍后重试" >&2; exit 1; }; \
 	$(COMPOSE) stop || exit 1; \
 	trap '$(COMPOSE) start >/dev/null' EXIT; \
 	$(COMPOSE) cp tingfeng:/data backups/$$stamp && \

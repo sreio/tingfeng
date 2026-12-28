@@ -20,6 +20,12 @@ export const channelTypes = [
   { id: 'webhook', name: 'Webhook', mark: '{}', color: 'slate' }
 ];
 export const typeInfo = (t) => channelTypes.find((c) => c.id === t) || channelTypes.at(-1);
+export function serverChanVersion(key) {
+  if (/^scx-[0-9]{1,63}-[a-zA-Z0-9]{24}$/.test(key)) return 'Server 酱 Max';
+  if (/^sctp[0-9]+t[A-Za-z0-9_-]+$/.test(key)) return 'Server 酱³';
+  if (/^SCT[A-Za-z0-9_-]+$/.test(key)) return 'Server 酱 Turbo';
+  return '';
+}
 export const officialBarkServer = 'https://api.day.app';
 export function barkServerOrigin(value) {
   if (!value || /[\s\\?#@]/.test(value)) return '';
